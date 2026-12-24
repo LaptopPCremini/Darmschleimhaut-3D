@@ -1,0 +1,640 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Darmschleimhaut — 3D-Modell</title>
+<style>
+  :root{
+    --bg:#0c0f14; --card:rgba(15,19,26,.78); --line:rgba(255,255,255,.09);
+    --ink:#e8ecf2; --mut:#9aa7b8; --acc:#e8a3b4;
+  }
+  *{box-sizing:border-box; margin:0; padding:0}
+  html,body{height:100%; overflow:hidden; background:var(--bg); color:var(--ink);
+    font-family:ui-sans-serif,system-ui,"Segoe UI",Roboto,Arial,sans-serif;}
+  #scene{position:fixed; inset:0}
+  canvas{display:block}
+  .card{background:var(--card); border:1px solid var(--line); border-radius:14px;
+    backdrop-filter:blur(12px); -webkit-backdrop-filter:blur(12px)}
+
+  #title{position:fixed; top:18px; left:18px; padding:14px 18px; max-width:330px; z-index:6}
+  #title h1{font-size:20px; font-weight:650; letter-spacing:.3px}
+  #title h1 span{color:var(--acc)}
+  #title p{font-size:12.5px; color:var(--mut); margin-top:5px; line-height:1.5}
+  #title .stat{margin-top:9px; padding-top:9px; border-top:1px solid var(--line);
+    font-size:11.5px; color:var(--mut)}
+  #title .stat b{color:var(--ink); font-weight:600}
+
+  #labels{position:fixed; inset:0; pointer-events:none; z-index:4}
+  .lbl{position:absolute; transform:translate(-50%,-100%);
+    background:rgba(12,15,20,.82); border:1px solid var(--line); border-radius:999px;
+    padding:4px 11px; font-size:11.5px; white-space:nowrap; opacity:0;
+    transition:opacity .45s ease; margin-top:-18px}
+  .lbl::after{content:""; position:absolute; left:50%; top:100%; width:1px; height:14px;
+    background:rgba(255,255,255,.35)}
+  .lbl .dot{position:absolute; left:50%; top:calc(100% + 12px); width:5px; height:5px;
+    border-radius:50%; background:var(--acc); transform:translateX(-50%)}
+
+  #caption{position:fixed; left:50%; bottom:44px; transform:translateX(-50%); z-index:6;
+    padding:11px 20px; max-width:min(700px,86vw); text-align:center;
+    opacity:0; transition:opacity .4s ease}
+  #caption .ph{display:block; font-size:10.5px; letter-spacing:.14em; text-transform:uppercase;
+    color:var(--acc); margin-bottom:4px; font-weight:650}
+  #caption .tx{font-size:13.5px; line-height:1.5}
+
+  #legend{position:fixed; top:50%; right:16px; transform:translateY(-50%); z-index:6;
+    padding:12px 12px; width:232px}
+  #legend h2{font-size:10.5px; letter-spacing:.13em; text-transform:uppercase;
+    color:var(--mut); margin:0 6px 8px}
+  .lg{display:flex; align-items:center; gap:9px; padding:5px 7px; border-radius:8px;
+    cursor:pointer; font-size:12.5px; transition:background .15s; user-select:none}
+  .lg:hover,.lg.on{background:rgba(255,255,255,.07)}
+  .lg .sw{width:13px; height:13px; border-radius:4px; flex:none; border:1px solid rgba(255,255,255,.2)}
+  .lg small{color:var(--mut); font-size:10.5px; margin-left:auto}
+
+  #ctrl{position:fixed; right:16px; bottom:16px; z-index:7; display:flex; gap:5px; padding:6px}
+  #ctrl button{appearance:none; border:1px solid var(--line); background:rgba(255,255,255,.04);
+    color:var(--ink); border-radius:9px; padding:7px 12px; font-size:12.5px; cursor:pointer;
+    font-family:inherit; transition:background .15s}
+  #ctrl button:hover{background:rgba(255,255,255,.1)}
+  #ctrl button.active{background:rgba(232,163,180,.18); border-color:rgba(232,163,180,.5)}
+
+  #hint{position:fixed; left:18px; bottom:16px; z-index:6; font-size:11px; color:var(--mut);
+    padding:8px 13px}
+
+  #prog{position:fixed; left:0; bottom:0; height:3px; width:0%; z-index:8;
+    background:linear-gradient(90deg,#c9748c,#e8a3b4); opacity:.9}
+
+  #err{position:fixed; inset:auto 0 0 0; z-index:99; background:#5c1f1f; color:#ffd7d7;
+    font:12px monospace; padding:8px 14px; display:none}
+
+  @media (max-width:900px){
+    #legend{display:none}
+    #hint{display:none}
+    #title{max-width:250px}
+  }
+</style>
+</head>
+<body>
+<div id="scene"></div>
+<div id="labels"></div>
+
+<div id="title" class="card">
+  <h1>Darmschleimhaut <span>· 3D</span></h1>
+  <p>Aufbau der Darmwand — Querschnitt durch Mukosa, Submukosa, Muscularis externa und Serosa,
+     mit Zotten, Kapillarnetz und Absorption.</p>
+  <div class="stat">Resorptionsfläche durch Zotten + Mikrovilli: <b>bis ~600× vergrößert</b></div>
+</div>
+
+<aside id="legend" class="card">
+  <h2>Schichten · außen → innen</h2>
+  <div id="lgrows"></div>
+</aside>
+
+<div id="caption" class="card"><span class="ph"></span><span class="tx"></span></div>
+
+<div id="hint" class="card">Ziehen&nbsp;=&nbsp;drehen &nbsp;·&nbsp; Scrollen&nbsp;=&nbsp;zoomen
+  &nbsp;·&nbsp; Leertaste&nbsp;=&nbsp;Pause &nbsp;·&nbsp; 1–6&nbsp;=&nbsp;Phasen</div>
+
+<div id="ctrl" class="card">
+  <button id="btnPlay" title="Pause / Abspielen">⏸</button>
+  <button id="btnRestart" title="Von vorn abspielen">↺</button>
+  <button id="btnMode" title="Kameramodus">🎥 Tour</button>
+  <button id="btnSpeed" title="Geschwindigkeit">1×</button>
+</div>
+
+<div id="prog"></div>
+<div id="err"></div>
+
+<script src="three.min.js"></script>
+<script>
+'use strict';
+window.__err = [];
+addEventListener('error', e => window.__err.push(String(e.message)));
+
+/* ---------------- helpers ---------------- */
+const V3 = (x,y,z) => new THREE.Vector3(x,y,z);
+const deg = d => d*Math.PI/180;
+const clamp = (v,a,b) => Math.max(a, Math.min(b, v));
+const smooth = t => t*t*(3-2*t);
+const easeIO = t => t<.5 ? 2*t*t : 1-Math.pow(-2*t+2,2)/2;
+const lerp = (a,b,t) => a+(b-a)*t;
+const rnd = (a,b) => a+Math.random()*(b-a);
+const REDUCED = matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+/* ---------------- config ---------------- */
+const H = 5.0;                       // Hoehe des Segments
+const TH0 = deg(75), THLEN = deg(300); // Segment: 300 Grad, 60 Grad Schnittfenster
+const R = { lumen:2.30, mukosa:2.56, mm:2.62, subm:3.24, ring:3.72, laengs:4.20, serosa:4.32 };
+const TOUR = 40;                     //_sec pro Tour
+
+/* ---------------- renderer / scene ---------------- */
+const renderer = new THREE.WebGLRenderer({antialias:true});
+renderer.setPixelRatio(Math.min(devicePixelRatio,2));
+renderer.setSize(innerWidth, innerHeight);
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 1.06;
+document.getElementById('scene').appendChild(renderer.domElement);
+
+const scene = new THREE.Scene();
+scene.fog = new THREE.Fog(0x0c0f14, 16, 36);
+
+(function bg(){
+  const c = document.createElement('canvas'); c.width=16; c.height=512;
+  const g = c.getContext('2d');
+  const gr = g.createLinearGradient(0,0,0,512);
+  gr.addColorStop(0,'#1c232e'); gr.addColorStop(.55,'#11151c'); gr.addColorStop(1,'#0a0d11');
+  g.fillStyle = gr; g.fillRect(0,0,16,512);
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace;
+  scene.background = t;
+})();
+
+const camera = new THREE.PerspectiveCamera(46, innerWidth/innerHeight, .05, 80);
+camera.position.set(7.2, 3.4, 7.6);
+
+/* ---------------- lights ---------------- */
+scene.add(new THREE.HemisphereLight(0xbdd2f0, 0x40302b, .55));
+const key = new THREE.DirectionalLight(0xfff1e0, 2.3);
+key.position.set(6.5, 8.5, 5.5);
+key.castShadow = true;
+key.shadow.mapSize.set(2048, 2048);
+key.shadow.camera.left=-7; key.shadow.camera.right=7;
+key.shadow.camera.top=7;  key.shadow.camera.bottom=-7;
+key.shadow.camera.near=1; key.shadow.camera.far=30;
+key.shadow.bias = -0.0004;
+scene.add(key);
+const fill = new THREE.DirectionalLight(0x86aee0, .55);
+fill.position.set(-7, 2, -6); scene.add(fill);
+const lumenGlow = new THREE.PointLight(0xff9e7d, .9, 7, 1.8);
+scene.add(lumenGlow);
+
+const catcher = new THREE.Mesh(new THREE.CircleGeometry(14,48),
+  new THREE.ShadowMaterial({opacity:.28}));
+catcher.rotation.x = -Math.PI/2; catcher.position.y = -H/2-.18;
+catcher.receiveShadow = true; scene.add(catcher);
+
+/* ---------------- textures ---------------- */
+function canvasTex(size, draw, {repeat=[1,1], srgb=true}={}){
+  const c = document.createElement('canvas'); c.width=c.height=size;
+  draw(c.getContext('2d'), size);
+  const t = new THREE.CanvasTexture(c);
+  t.wrapS = t.wrapT = THREE.RepeatWrapping;
+  t.repeat.set(repeat[0], repeat[1]);
+  if (srgb) t.colorSpace = THREE.SRGBColorSpace;
+  t.anisotropy = 8;
+  return t;
+}
+const fatTex = canvasTex(512, (g,s)=>{
+  g.fillStyle='#e7bd72'; g.fillRect(0,0,s,s);
+  for(let i=0;i<260;i++){
+    g.fillStyle = `rgba(${Math.random()<.5?'247,220,150':'198,152,80'},${rnd(.12,.3).toFixed(2)})`;
+    g.beginPath();
+    g.ellipse(rnd(0,s), rnd(0,s), rnd(8,30), rnd(6,22), rnd(0,3.2), 0, 7);
+    g.fill();
+  }
+}, {repeat:[2.5,1.5]});
+
+function muscleTex(base, vertical){
+  return canvasTex(256, (g,s)=>{
+    g.fillStyle=base; g.fillRect(0,0,s,s);
+    g.globalAlpha=.22; g.strokeStyle='#571f13'; g.lineWidth=1.4;
+    for(let i=0;i<s;i+=5){
+      g.beginPath();
+      if(vertical){ g.moveTo(i,0); g.lineTo(i,s); } else { g.moveTo(0,i); g.lineTo(s,i); }
+      g.stroke();
+    }
+  }, {repeat:[3,1.5]});
+}
+function fleshNoise(base, n){
+  return canvasTex(512, (g,s)=>{
+    g.fillStyle=base; g.fillRect(0,0,s,s);
+    for(let i=0;i<n;i++){ g.fillStyle=`rgba(255,255,255,${rnd(.02,.07).toFixed(2)})`;
+      g.fillRect(rnd(0,s),rnd(0,s),rnd(1,3),rnd(1,3)); }
+    for(let i=0;i<n;i++){ g.fillStyle=`rgba(95,30,48,${rnd(.02,.06).toFixed(2)})`;
+      g.fillRect(rnd(0,s),rnd(0,s),rnd(1,3),rnd(1,3)); }
+  }, {repeat:[3,2]});
+}
+const mucBump = canvasTex(256, (g,s)=>{
+  g.fillStyle='#7f7f7f'; g.fillRect(0,0,s,s);
+  for(let i=0;i<1500;i++){
+    g.fillStyle = Math.random()<.5 ? `rgba(255,255,255,${rnd(.05,.14).toFixed(2)})`
+                                   : `rgba(0,0,0,${rnd(.05,.14).toFixed(2)})`;
+    g.fillRect(rnd(0,s),rnd(0,s),rnd(1,4),rnd(1,4));
+  }
+}, {repeat:[4,2], srgb:false});
+const bbTex = canvasTex(128, (g,s)=>{   /* Borstenensaum: feine Laengsstreifen */
+  g.fillStyle='#808080'; g.fillRect(0,0,s,s);
+  g.globalAlpha=.5; g.strokeStyle='#c2c2c2'; g.lineWidth=1;
+  for(let i=0;i<s;i+=3){ g.beginPath(); g.moveTo(i,0); g.lineTo(i,s); g.stroke(); }
+}, {repeat:[3,1], srgb:false});
+
+/* ---------------- Schichten (Wandsegment) ---------------- */
+function sectorGeo(r1, r2){
+  const a0 = TH0 - Math.PI/2, a1 = a0 + THLEN;
+  const sh = new THREE.Shape();
+  sh.absarc(0,0,r2,a0,a1,false);
+  sh.absarc(0,0,r1,a1,a0,true);
+  sh.closePath();
+  const geo = new THREE.ExtrudeGeometry(sh, {depth:H, bevelEnabled:false, curveSegments:80, steps:1});
+  geo.rotateX(-Math.PI/2);
+  geo.translate(0,-H/2,0);
+  return geo;
+}
+const LAYERS = [
+  {key:'serosa', name:'Serosa',              r1:R.laengs, r2:R.serosa,  c:'#d3a392', rough:.32},
+  {key:'laengs', name:'Längsmuskelschicht',  r1:R.ring,   r2:R.laengs,  c:'#b25a41', rough:.62, map:muscleTex('#b25a41', true)},
+  {key:'ring',   name:'Ringmuskelschicht',   r1:R.subm,   r2:R.ring,    c:'#9c4632', rough:.62, map:muscleTex('#9c4632', false)},
+  {key:'subm',   name:'Submukosa',           r1:R.mm,     r2:R.subm,    c:'#e7bd72', rough:.72, map:fatTex},
+  {key:'mm',     name:'Muscularis mucosae',  r1:R.mukosa, r2:R.mm,      c:'#7e2f26', rough:.5},
+  {key:'mukosa', name:'Mukosa',              r1:R.lumen,  r2:R.mukosa,  c:'#dd8ba0', rough:.55, map:fleshNoise('#dd8ba0',1400), bump:true},
+];
+const layerMeshes = {};
+for (const L of LAYERS){
+  const mat = new THREE.MeshStandardMaterial({
+    color: L.map ? 0xffffff : new THREE.Color(L.c),
+    roughness: L.rough, metalness:.02,
+    map: L.map || null,
+    emissive: new THREE.Color(L.c), emissiveIntensity:.05,
+    transparent:true, opacity:1,
+  });
+  if (L.bump){ mat.bumpMap = mucBump; mat.bumpScale = .02; }
+  const m = new THREE.Mesh(sectorGeo(L.r1, L.r2), mat);
+  m.castShadow = m.receiveShadow = true;
+  scene.add(m);
+  layerMeshes[L.key] = m;
+}
+
+/* ---------------- Zotten (Villi) + Kapillarkerne ---------------- */
+const COLS=64, ROWS=28, NV=COLS*ROWS;   // 1792 Zotten
+const vGeo = new THREE.CapsuleGeometry(.05,.5,4,10);
+const cGeo = new THREE.CapsuleGeometry(.016,.36,3,8);
+const vMat = new THREE.MeshStandardMaterial({color:0xe493a6, roughness:.5,
+  bumpMap:bbTex, bumpScale:.02, transparent:true, opacity:1});
+const cMat = new THREE.MeshStandardMaterial({color:0xc44536, roughness:.4,
+  emissive:0x7a1f14, emissiveIntensity:.5});
+const villi  = new THREE.InstancedMesh(vGeo, vMat, NV);
+villi.castShadow = villi.receiveShadow = true;
+villi.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+scene.add(villi);
+const capils = new THREE.InstancedMesh(cGeo, cMat, NV);
+scene.add(capils);
+
+const recs = [];
+{
+  const up = V3(0,1,0);
+  for (let r=0;r<ROWS;r++) for (let c=0;c<COLS;c++){
+    const th = TH0 + deg(2) + (c + .5 + (Math.random()-.5)*.7)/COLS * (THLEN - deg(4));
+    const y  = -H/2 + .2 + (r + .5 + (Math.random()-.5)*.7)/ROWS * (H - .4);
+    const u  = V3(Math.sin(th), 0, Math.cos(th));       // radial nach aussen
+    const d  = u.clone().negate();                      // radial nach innen (Zottenachse)
+    const t  = V3(Math.cos(th), 0, -Math.sin(th));      // tangentiale Schwingachse
+    const root = u.clone().multiplyScalar(R.lumen).add(V3(0,y,0));
+    const qb = new THREE.Quaternion().setFromUnitVectors(up, d);
+    const s = rnd(.72, 1.32);
+    recs.push({root, d, t, qb, s,
+      A:(rnd(.09,.16))*(REDUCED?.3:1), w1:rnd(.55,1.25), p1:rnd(0,7),
+      A2:(rnd(.04,.08))*(REDUCED?.3:1), w2:rnd(.4,.9),   p2:rnd(0,7),
+      off:.31*s+.012, off2:.21*s+.012});
+  }
+}
+
+/* Hero-Zotte (Label-Anker) nahe theta=290°, y~0.25 */
+let hero = null, heroScore = -2;
+for (const rc of recs){
+  if (Math.abs(rc.root.y - .25) > .35) continue;
+  const n = V3(rc.root.x, 0, rc.root.z).normalize();
+  const want = V3(Math.sin(deg(290)), 0, Math.cos(deg(290)));
+  const score = n.dot(want);
+  if (score > heroScore){ heroScore = score; hero = rc; }
+}
+const heroTip  = hero.root.clone().add(hero.d.clone().multiplyScalar(.62*hero.s));
+const heroMid  = hero.root.clone().add(hero.d.clone().multiplyScalar(.30*hero.s));
+
+/* ---------------- Absorptions-Partikel ---------------- */
+const PN = 44;
+const pGeo = new THREE.SphereGeometry(1, 8, 8);
+const pMat = new THREE.MeshStandardMaterial({color:0xffd27a, emissive:0xffb347,
+  emissiveIntensity:2.2, roughness:.3, transparent:true, opacity:.9});
+const parts = new THREE.InstancedMesh(pGeo, pMat, PN);
+scene.add(parts);
+const pdata = [];
+for (let i=0;i<PN;i++){
+  const rc = recs[(Math.random()*NV)|0];
+  const thp = deg(290) + rnd(-1.1, 1.1), rp = rnd(.4,1.8), yp = rnd(-1.9,1.9);
+  pdata.push({
+    start: V3(Math.sin(thp)*rp, yp, Math.cos(thp)*rp),
+    tip:   rc.root.clone().add(rc.d.clone().multiplyScalar(.62*rc.s)),
+    dur: rnd(3, 6.5), t0: Math.random()*8,
+  });
+}
+
+/* ---------------- Kamerapfad ---------------- */
+const K = [
+  [0,    [ 7.2, 3.40,  7.6], [ 0,   .20,  0  ]],
+  [5,    [ 5.4, 2.00,  8.8], [ 0,   .35,  0  ]],
+  [8,    [ 2.5, 0.90,  4.7], [ 0,   .30,  0  ]],
+  [11.5, [ 1.0, 0.35,  2.7], [ 0,   .15, -.5]],
+  [14,   [-0.20,0.60,-0.90],[-1.7, .30,  1.00]],
+  [18,   [-0.90,0.85,-1.50],[-2.0, .35,  0.75]],
+  [22,   [-1.20,0.75,-1.35],[-1.9, .25,  0.55]],
+  [25,   [ 0.1, 0.60,  1.6], [-0.5, .25, -.30]],
+  [28,   [ 2.6, 1.00,  4.4], [ 0.5, .05, -.2]],
+  [31,   [ 5.6, 1.50,  4.9], [ 1.6, .10,  0.6]],
+  [35,   [ 7.6, 3.10,  5.2], [ 0.6, .15,  0.7]],
+  [40,   [ 7.2, 3.40,  7.6], [ 0,   .20,  0  ]],
+];
+function camAt(t){
+  t = ((t % TOUR) + TOUR) % TOUR;
+  let i = 0;
+  while (i < K.length-2 && K[i+1][0] <= t) i++;
+  const a = K[i], b = K[i+1];
+  const k = smooth(clamp((t - a[0])/(b[0]-a[0]), 0, 1));
+  return {
+    pos: V3(lerp(a[1][0],b[1][0],k), lerp(a[1][1],b[1][1],k), lerp(a[1][2],b[1][2],k)),
+    tgt: V3(lerp(a[2][0],b[2][0],k), lerp(a[2][1],b[2][1],k), lerp(a[2][2],b[2][2],k)),
+  };
+}
+
+/* ---------------- Phasen + Captions ---------------- */
+const PH = [
+  {t:0,    key:'uebersicht',  ph:'Querschnitt',
+   tx:'Die Darmwand im Querschnitt — von außen nach innen: Serosa, Muskulosis externa, Submukosa und Mukosa.'},
+  {t:8,    key:'lumen',       ph:'Das Lumen',
+   tx:'Wir tauchen durch das Schnittfenster in das Lumen — den hohlen Innenraum des Darms.'},
+  {t:14,   key:'zotten',      ph:'Zotten & Mikrovilli',
+   tx:'Die Mukosa trägt fingerförmige Zotten (Villi). Sie und die Mikrovilli der Epithelzellen vergrößern die Resorptionsfläche um das ~600-Fache.'},
+  {t:21,   key:'absorption',  ph:'Absorption',
+   tx:'Nährstoffe wandern von der Zottenspitze ins Kapillarnetz; Fette werden im zentralen Lymphgefäß (Laktéal) transportiert.'},
+  {t:25.5, key:'schichten',   ph:'Die Schichten',
+   tx:'Mukosa mit Muscularis mucosae, Submukosa, Ring- und Längsmuskelschicht sowie Serosa — jede Schicht hat eine eigene Aufgabe.'},
+  {t:35,   key:'uebersicht2', ph:'Der Überblick',
+   tx:'Die Darmschleimhaut komplett — ein 300°-Segment mit Schnittkante.'},
+];
+
+/* ---------------- Labels ---------------- */
+const s0 = Math.sin(TH0), c0 = Math.cos(TH0);
+const cutP = (r,y) => V3(r*s0, y, r*c0);
+const LABELS = [
+  {tx:'Serosa',             a:cutP(4.26, 1.75), ph:['uebersicht','uebersicht2','schichten']},
+  {tx:'Längsmuskelschicht', a:cutP(3.96, 1.20), ph:['uebersicht','uebersicht2','schichten']},
+  {tx:'Ringmuskelschicht',  a:cutP(3.48, 0.60), ph:['uebersicht','uebersicht2','schichten']},
+  {tx:'Submukosa',          a:cutP(2.93,-0.20), ph:['uebersicht','uebersicht2','schichten']},
+  {tx:'Muscularis mucosae', a:cutP(2.59,-0.85), ph:['uebersicht','uebersicht2','schichten']},
+  {tx:'Mukosa (Schleimhaut)',a:cutP(2.44,-1.40),ph:['uebersicht','uebersicht2','schichten']},
+  {tx:'Lumen (Darmhöhle)',  a:V3(0, 1.95, 0),   ph:['lumen']},
+  {tx:'Zotte (Villus)',     a:heroTip.clone().add(V3(0,.14,0)),   ph:['zotten']},
+  {tx:'Mikrovilli (Borstensaum)', a:heroTip.clone().add(V3(0,.42,0)), ph:['zotten']},
+  {tx:'Kapillarnetz',       a:heroMid.clone().add(V3(0,.06,0)),   ph:['absorption']},
+];
+const labelsEl = document.getElementById('labels');
+for (const L of LABELS){
+  const el = document.createElement('div');
+  el.className = 'lbl';
+  el.innerHTML = L.tx + '<span class="dot"></span>';
+  labelsEl.appendChild(el);
+  L.el = el;
+}
+
+/* ---------------- Legende ---------------- */
+const LEG = [
+  {key:'serosa', name:'Serosa',             c:'#d3a392', sub:'Schutz'},
+  {key:'laengs', name:'Längsmuskelschicht', c:'#b25a41', sub:'Peristaltik'},
+  {key:'ring',   name:'Ringmuskelschicht',  c:'#9c4632', sub:'Tonus'},
+  {key:'subm',   name:'Submukosa',          c:'#e7bd72', sub:'Gefäße, Nerven'},
+  {key:'mm',     name:'Muscularis mucosae', c:'#7e2f26', sub:'Falten'},
+  {key:'mukosa', name:'Mukosa',             c:'#dd8ba0', sub:'Epithel, Zotten'},
+  {key:'villi',  name:'Zotten (Villi)',     c:'#e8a3b4', sub:'Oberfläche'},
+  {key:'lumen',  name:'Lumen',              c:'#232a33', sub:'Darmhöhle'},
+];
+const lgrows = document.getElementById('lgrows');
+let hlKey = null;
+for (const E of LEG){
+  const row = document.createElement('div');
+  row.className = 'lg';
+  row.innerHTML = `<span class="sw" style="background:${E.c}"></span>${E.name}<small>${E.sub}</small>`;
+  row.addEventListener('mouseenter', ()=>{ hlKey = E.key; markLegend(); });
+  row.addEventListener('mouseleave', ()=>{ hlKey = pinned; markLegend(); });
+  row.addEventListener('click', ()=>{ pinned = (pinned===E.key ? null : E.key); hlKey = pinned; markLegend(); });
+  lgrows.appendChild(row);
+}
+let pinned = null;
+function markLegend(){
+  [...lgrows.children].forEach((row,i)=>row.classList.toggle('on', LEG[i].key===(hlKey||pinned)));
+}
+
+/* ---------------- Steuerung ---------------- */
+let mode='tour', playing=true, speed=1, tourTime=0, curPhase=PH[0];
+const target = V3(0,.2,0);
+const sph = {r:9, th:0, ph:1.2};
+const ret = {active:false, k:0, fromP:new THREE.Vector3(), fromT:new THREE.Vector3()};
+
+const btnPlay = document.getElementById('btnPlay');
+const btnMode = document.getElementById('btnMode');
+const btnSpeed = document.getElementById('btnSpeed');
+const capEl = document.getElementById('caption');
+const capPh = capEl.querySelector('.ph');
+const capTx = capEl.querySelector('.tx');
+const prog = document.getElementById('prog');
+
+function setMode(m){
+  if (m===mode) return;
+  if (m==='tour'){
+    ret.active = true; ret.k = 0;
+    ret.fromP.copy(camera.position); ret.fromT.copy(target);
+  } else {
+    const off = camera.position.clone().sub(target);
+    sph.r = off.length();
+    sph.th = Math.atan2(off.x, off.z);
+    sph.ph = Math.acos(clamp(off.y/sph.r, -1, 1));
+  }
+  mode = m;
+  btnMode.textContent = m==='tour' ? '🎥 Tour' : '🖱 Frei';
+  btnMode.classList.toggle('active', m==='free');
+}
+btnPlay.onclick = ()=>{ playing=!playing; btnPlay.textContent = playing?'⏸':'▶'; };
+document.getElementById('btnRestart').onclick = ()=>{
+  tourTime = 0; setMode('tour'); playing = true; btnPlay.textContent='⏸';
+};
+btnMode.onclick = ()=> setMode(mode==='tour' ? 'free' : 'tour');
+const SPEEDS = [0.5, 1, 2];
+let spIdx = 1;
+btnSpeed.onclick = ()=>{ spIdx=(spIdx+1)%SPEEDS.length; speed=SPEEDS[spIdx];
+  btnSpeed.textContent = (speed+'').replace('.',',')+'×'; };
+
+const cvs = renderer.domElement;
+let dragging=false, px=0, py=0, moved=0;
+cvs.addEventListener('pointerdown', e=>{
+  dragging=true; moved=0; px=e.clientX; py=e.clientY;
+  cvs.setPointerCapture(e.pointerId);
+});
+cvs.addEventListener('pointermove', e=>{
+  if(!dragging) return;
+  const dx=e.clientX-px, dy=e.clientY-py; px=e.clientX; py=e.clientY;
+  moved += Math.abs(dx)+Math.abs(dy);
+  if (mode==='tour' && moved>4) setMode('free');
+  if (mode==='free'){
+    sph.th -= dx*.005;
+    sph.ph = clamp(sph.ph - dy*.005, .05, Math.PI-.05);
+  }
+});
+addEventListener('pointerup', ()=>dragging=false);
+cvs.addEventListener('wheel', e=>{
+  e.preventDefault();
+  if (mode==='tour') setMode('free');
+  sph.r = clamp(sph.r*Math.exp(e.deltaY*.001), .6, 16);
+}, {passive:false});
+
+addEventListener('keydown', e=>{
+  if (e.code==='Space'){ e.preventDefault(); btnPlay.onclick(); }
+  else if (e.key==='r' || e.key==='R') document.getElementById('btnRestart').onclick();
+  else if (e.key>='1' && e.key<='6'){
+    const p = PH[+e.key-1];
+    if (p){ tourTime = p.t + .01; setMode('tour');
+      ret.active=true; ret.k=0; ret.fromP.copy(camera.position); ret.fromT.copy(target); }
+  }
+});
+
+addEventListener('resize', ()=>{
+  camera.aspect = innerWidth/innerHeight;
+  camera.updateProjectionMatrix();
+  renderer.setSize(innerWidth, innerHeight);
+});
+
+/* ---------------- Animation ---------------- */
+const dummy = new THREE.Object3D();
+const q1=new THREE.Quaternion(), q2=new THREE.Quaternion(), qs=new THREE.Quaternion();
+const offv = new THREE.Vector3(), proj = new THREE.Vector3();
+let capTimer = null;
+
+function setCaption(p){
+  capEl.style.opacity = 0;
+  clearTimeout(capTimer);
+  capTimer = setTimeout(()=>{
+    capPh.textContent = p.ph; capTx.textContent = p.tx;
+    capEl.style.opacity = 1;
+  }, 320);
+}
+
+function updateVilli(time){
+  for (let i=0;i<NV;i++){
+    const rc = recs[i];
+    q1.setFromAxisAngle(rc.t, rc.A*Math.sin(time*rc.w1 + rc.p1));
+    q2.setFromAxisAngle(rc.d, rc.A2*Math.sin(time*rc.w2 + rc.p2));
+    qs.copy(q1).multiply(q2);
+    offv.copy(rc.d).multiplyScalar(rc.off).applyQuaternion(qs);
+    dummy.position.copy(rc.root).add(offv);
+    dummy.quaternion.copy(qs).multiply(rc.qb);
+    dummy.scale.setScalar(rc.s);
+    dummy.updateMatrix();
+    villi.setMatrixAt(i, dummy.matrix);
+    offv.copy(rc.d).multiplyScalar(rc.off2).applyQuaternion(qs);
+    dummy.position.copy(rc.root).add(offv);
+    dummy.updateMatrix();
+    capils.setMatrixAt(i, dummy.matrix);
+  }
+  villi.instanceMatrix.needsUpdate = true;
+  capils.instanceMatrix.needsUpdate = true;
+}
+
+function updateParts(time){
+  for (let i=0;i<PN;i++){
+    const p = pdata[i];
+    const k = ((time + p.t0) % p.dur) / p.dur;
+    const e = easeIO(k);
+    dummy.position.lerpVectors(p.start, p.tip, e);
+    dummy.position.y += Math.sin(k*Math.PI)*.12;
+    let sc = .02 + .026*Math.sin(Math.min(1, k*3)*Math.PI/2);
+    if (k > .92) sc *= (1-k)/.08;
+    dummy.scale.setScalar(Math.max(sc, .0001));
+    dummy.quaternion.identity();
+    dummy.updateMatrix();
+    parts.setMatrixAt(i, dummy.matrix);
+  }
+  parts.instanceMatrix.needsUpdate = true;
+}
+
+function updateLabels(phaseKey){
+  for (const L of LABELS){
+    const vis = L.ph.includes(phaseKey);
+    proj.copy(L.a).project(camera);
+    const behind = proj.z > 1;
+    const inView = proj.x>-.98 && proj.x<.98 && proj.y>-.98 && proj.y<1.08;
+    L.el.style.opacity = (vis && inView && !behind) ? 1 : 0;
+    L.el.style.left = ((proj.x*.5+.5)*innerWidth)+'px';
+    L.el.style.top  = ((-proj.y*.5+.5)*innerHeight)+'px';
+  }
+}
+
+function applyHighlight(dt){
+  const k = Math.min(1, dt*7);
+  for (const L of LAYERS){
+    const m = layerMeshes[L.key].material;
+    const hi = hlKey === L.key;
+    const dimmed = hlKey && !hi;
+    m.opacity = lerp(m.opacity, dimmed ? .14 : 1, k);
+    m.emissiveIntensity = lerp(m.emissiveIntensity, hi ? .32 : .05, k);
+  }
+  const vTarget = (hlKey===null || hlKey==='villi' || hlKey==='lumen') ? 1 : .22;
+  vMat.opacity = lerp(vMat.opacity, vTarget, k);
+}
+
+const clock = new THREE.Clock();
+setCaption(PH[0]);
+capPh.textContent = PH[0].ph; capTx.textContent = PH[0].tx;
+capEl.style.opacity = 1;
+
+function animate(){
+  requestAnimationFrame(animate);
+  const dt = Math.min(clock.getDelta(), .05);
+  const time = clock.elapsedTime;
+
+  if (playing && mode==='tour') tourTime += dt*speed;
+  const t = ((tourTime % TOUR) + TOUR) % TOUR;
+
+  /* Phase */
+  let ph = PH[0];
+  for (const p of PH) if (t >= p.t) ph = p;
+  if (ph !== curPhase){ curPhase = ph; setCaption(ph); }
+
+  /* Kamera */
+  if (mode==='tour'){
+    const c = camAt(t);
+    if (ret.active){
+      ret.k = Math.min(1, ret.k + dt/1.2);
+      const e = smooth(ret.k);
+      camera.position.lerpVectors(ret.fromP, c.pos, e);
+      target.lerpVectors(ret.fromT, c.tgt, e);
+      if (ret.k >= 1) ret.active = false;
+    } else {
+      camera.position.copy(c.pos);
+      target.copy(c.tgt);
+    }
+    camera.lookAt(target);
+  } else {
+    target.set(0,.2,0);
+    camera.position.set(
+      target.x + sph.r*Math.sin(sph.ph)*Math.sin(sph.th),
+      target.y + sph.r*Math.cos(sph.ph),
+      target.z + sph.r*Math.sin(sph.ph)*Math.cos(sph.th));
+    camera.lookAt(target);
+  }
+
+  updateVilli(time);
+  updateParts(time);
+  applyHighlight(dt);
+  updateLabels(curPhase.key === 'uebersicht2' ? 'uebersicht2' : curPhase.key);
+  prog.style.width = (t/TOUR*100)+'%';
+
+  renderer.render(scene, camera);
+  window.__ready = true;
+}
+animate();
+
+/* Debug-Hooks (QA) */
+window.__seek = t => { tourTime = t; };
+window.__stats = ()=>({villi:NV, layers:Object.keys(layerMeshes).length, phase:curPhase.key, mode});
+</script>
+</body>
+</html>
